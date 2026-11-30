@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import dotenv from 'dotenv';
+import { SYSTEM_USER_IDS } from "../../constants/systemUsers"
 dotenv.config()
 
 interface PayLoad {
@@ -32,7 +33,8 @@ export function verifyToken(token: string) {
     if (crypto.createHmac("sha256", process.env.SECRET_KEY).update(`${parts[0]}.${parts[1]}`).digest("base64url") !== parts[2]) {
         return false
     } else {
-        return JSON.parse(decode(parts[1])) as PayLoad
+        const payload = JSON.parse(decode(parts[1])) as PayLoad
+        return SYSTEM_USER_IDS.includes(payload.id) ? false : payload
     }
 }
 

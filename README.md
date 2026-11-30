@@ -83,6 +83,8 @@ npm install
 # GROQ_API_KEY=your_groq_api_key
 #You can get your key at https://console.groq.com/keys
 # SECRET_KEY=your_secret_key
+# ADMIN_LOGIN=admin
+# ADMIN_PASSWORD=use-a-strong-password
 
 # Run database migrations
 npx prisma migrate dev
@@ -95,6 +97,16 @@ npm run dev
 ```
 
 Server will start on `http://localhost:8080`
+
+Set `ADMIN_LOGIN` and `ADMIN_PASSWORD` in the server `.env` to provision an administrator at startup. The login must contain at least 4 characters and the password at least 8. If the login already belongs to a player, that account is promoted to admin and keeps its existing password. New accounts are created with the admin role automatically.
+
+### Reset database
+
+```bash
+npm run db:reset
+```
+
+Stop the server first. This destructive command clears game, move, statistics, and user records, then recreates the system users `Гость` (ID 1), `Ничья` (ID 2), and `ИИ` (ID 3). It cannot be undone.
 
 ## 📡 API Endpoints
 
@@ -229,6 +241,16 @@ Get top 10 users by score.
 - `500` - Server error
 
 ### Enemy AI (`/enemy`)
+
+### Administration and PvP reports
+
+- `GET /admin/users?search=<nickname>` searches player nicknames (admin only).
+- `GET /admin/users/:id/games` returns the player's game history (admin only).
+- `GET /admin/reports` lists unprocessed PvP reports (admin only).
+- `PATCH /admin/reports/:id` with `{ "action": "ban" }` bans the reported player and disconnects them from PvP. Use `{ "action": "dismiss" }` to reject a report.
+- `POST /reports` accepts `{ "gameId": 123, "reason": "..." }` from a signed-in participant in that PvP game.
+
+Player roles and ban state are stored in the `users` table. Banned accounts cannot join or continue PvP games.
 
 #### POST `/enemy/`
 Get AI opponent's next action based on game state.

@@ -1,6 +1,7 @@
 import { Event } from "./PVPGameRoom"
 import WebSocket from "ws";
 import PVPGameRoom from "./PVPGameRoom";
+import * as userService from "../user/user.service";
 
 
 
@@ -13,6 +14,7 @@ export class PVPGameService {
     static instance: PVPGameService
     playerQueue: PlayerInQueue[] = []
     gameRoomMap = new Map<WebSocket[], PVPGameRoom>()
+    private connectingPlayers = new Map<WebSocket, number>()
 
     constructor() {
         if (PVPGameService.instance) {
@@ -21,22 +23,48 @@ export class PVPGameService {
         PVPGameService.instance = this
     }
 
-    onConnect(ws: WebSocket, player_Id: number | null) {
+    async onConnect(ws: WebSocket, player_Id: number | null) {
+        if (player_Id && await userService.isUserBanned(player_Id)) {
+            ws.send(JSON.stringify({ info: "banned" }))
+            ws.close(4003, "PVP_BANNED")
+            return
+        }
+        if (player_Id) {
+            this.connectingPlayers.set(ws, player_Id)
+        }
         console.log("соединение какоето")
-        setTimeout(() => {
-            if (ws.readyState === WebSocket.OPEN) {
-                this.findGame(ws, player_Id)
-                ws.send(JSON.stringify({ whoseTurn: "start", info: "finding enemy" }))
-                console.log("А вот теперь пойдёт")
-            } else {
-                console.log("Хуй там плавал")
+        setTimeout(async () => {
+            try {
+                if (ws.readyState === WebSocket.OPEN) {
+                    if (player_Id && await userService.isUserBanned(player_Id)) {
+                        this.connectingPlayers.delete(ws)
+                        ws.close(4003, "PVP_BANNED")
+                        return
+                    }
+                    this.connectingPlayers.delete(ws)
+                    this.findGame(ws, player_Id)
+                    ws.send(JSON.stringify({ whoseTurn: "start", info: "finding enemy" }))
+                    console.log("А вот теперь пойдёт")
+                } else {
+                    this.connectingPlayers.delete(ws)
+                    console.log("Хуй там плавал")
+                }
+            } catch (error) {
+                this.connectingPlayers.delete(ws)
+                console.error(error)
+                ws.close(1011, "SERVER_ERROR")
             }
         }, 1000)
         console.log("player is connected")
     }
 
-    onMessage(message: WebSocket.RawData, ws: WebSocket) {
+    async onMessage(message: WebSocket.RawData, ws: WebSocket) {
         try {
+            const playerId = this.getPlayerId(ws)
+            if (playerId && await userService.isUserBanned(playerId)) {
+                ws.close(4003, "PVP_BANNED")
+                return
+            }
             const parsedMessage = JSON.parse(String(message))
             if (!parsedMessage.event) {
                 throw Error("invalidate data")
@@ -61,6 +89,7 @@ export class PVPGameService {
     }
 
     onClose(ws: WebSocket) {
+        this.connectingPlayers.delete(ws)
         this.playerQueue.forEach((value, key) => {
             if (value.ws === ws) {
                 this.playerQueue.splice(key, 1)
@@ -103,6 +132,38 @@ export class PVPGameService {
                 console.log("Пользователь не найден в очереди pvp.game.service")
             }
         }
+    }
+
+    banPlayer(playerId: number) {
+        for (const [ws, connectingPlayerId] of this.connectingPlayers) {
+            if (connectingPlayerId === playerId) {
+                this.connectingPlayers.delete(ws)
+                ws.close(4003, "PVP_BANNED")
+            }
+        }
+        const queuedPlayers = this.playerQueue.filter((player) => player.player_id === playerId)
+        this.playerQueue = this.playerQueue.filter((player) => player.player_id !== playerId)
+        for (const player of queuedPlayers) {
+            player.ws.close(4003, "PVP_BANNED")
+        }
+        for (const room of this.gameRoomMap.values()) {
+            if (room.player1_Id === playerId && room.ws1.readyState === WebSocket.OPEN) {
+                room.ws1.close(4003, "PVP_BANNED")
+            }
+            if (room.player2_Id === playerId && room.ws2.readyState === WebSocket.OPEN) {
+                room.ws2.close(4003, "PVP_BANNED")
+            }
+        }
+    }
+
+    private getPlayerId(ws: WebSocket) {
+        const queuedPlayer = this.playerQueue.find((player) => player.ws === ws)
+        if (queuedPlayer) return queuedPlayer.player_id
+        for (const room of this.gameRoomMap.values()) {
+            if (room.ws1 === ws) return room.player1_Id || undefined
+            if (room.ws2 === ws) return room.player2_Id || undefined
+        }
+        return undefined
     }
 
     madeStep(ws: WebSocket, event: Event) {

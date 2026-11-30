@@ -2,6 +2,8 @@ import * as jwt from '../authorization/jwt.service'
 import { Users } from "../../entity/Users"
 import AppDataSource from "../../AppDataSource"
 import { UserStats } from '../../entity/UserStats'
+import { SYSTEM_USER_IDS } from "../../constants/systemUsers"
+import { In, LessThanOrEqual, Not } from "typeorm"
 
 export async function getUserData(id: number) {
     const resp = await AppDataSource.getRepository(Users).findOne({
@@ -11,7 +13,10 @@ export async function getUserData(id: number) {
         select: {
             login: true,
             user_stats: true,
-            id: true
+            id: true,
+            role: true,
+            is_banned: true,
+            banned_until: true
         },
         relations: {
             user_stats: true
@@ -27,7 +32,32 @@ export async function getUserByLogin(login: string) {
     return resp
 }
 
+export async function isUserBanned(id: number) {
+    const repository = AppDataSource.getRepository(Users)
+    const user = await repository.findOne({
+        where: { id },
+        select: { id: true, is_banned: true, banned_until: true }
+    })
+    if (!user) return true
+    if (user.is_banned && user.banned_until && user.banned_until <= new Date()) {
+        await repository.update(
+            { id, is_banned: true, banned_until: LessThanOrEqual(new Date()) },
+            { is_banned: false, banned_until: null }
+        )
+        const refreshedUser = await repository.findOne({
+            where: { id },
+            select: { id: true, is_banned: true }
+        })
+        return !refreshedUser || refreshedUser.is_banned
+    }
+    return user.is_banned
+}
+
 export async function getRatingById(id: number, typeOfRating: "ai" | "pvp") {
+    if (SYSTEM_USER_IDS.includes(id)) {
+        return null
+    }
+
     const resp = await AppDataSource.getRepository(UserStats).findOne({
         where: { id: id },
     })
@@ -49,6 +79,9 @@ export async function getTop10(typeOfRating: "ai" | "pvp") {
             order: {
                 rating_ai: 'DESC'
             },
+            where: {
+                id: Not(In(SYSTEM_USER_IDS))
+            },
             select: {
                 id: true,
                 rating_ai: true,
@@ -66,6 +99,9 @@ export async function getTop10(typeOfRating: "ai" | "pvp") {
             },
             order: {
                 rating_pvp: 'DESC'
+            },
+            where: {
+                id: Not(In(SYSTEM_USER_IDS))
             },
             select: {
                 id: true,
@@ -106,6 +142,10 @@ export async function createUser(login: string, password: string) {
 }
 
 export async function setRatingById(id: number, value: number, typeOfRating: "ai" | "pvp") {
+    if (SYSTEM_USER_IDS.includes(id)) {
+        return null
+    }
+
     if (typeOfRating == "ai") {
         try {
             const resp = await AppDataSource.manager.update(UserStats, { id: id }, { rating_ai: value })
@@ -135,7 +175,7 @@ export function calculatePoints(
     points: number,
     isWinner: boolean
 ): number {
-    let result = !isWinner ? points += 5 : points -= 10
+    let result = isWinner ? points + 5 : points - 10
     return result >= 0 ? result : 0
 }
 

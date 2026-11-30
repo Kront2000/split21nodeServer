@@ -1,42 +1,63 @@
-import { Between, FindManyOptions, FindOptionsWhere, IsNull, LessThanOrEqual, MoreThanOrEqual, Not } from "typeorm"
+import { Between, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThanOrEqual, Not } from "typeorm"
 import AppDataSource from "../../AppDataSource"
 import { GameMoves } from "../../entity/GameMoves"
 import { Games, GameType } from "../../entity/Games"
+import { DRAW_USER_ID, SYSTEM_USER_IDS } from "../../constants/systemUsers"
 
-export async function getGamesByPlayerId(id: number, type?: string , result?: string , from?: string, to?: string) {
+export async function getGamesByPlayerId(id: number, type?: string, result?: string, from?: string, to?: string) {
+    if (SYSTEM_USER_IDS.includes(id)) {
+        return []
+    }
 
-    const where: FindOptionsWhere<Games> = {}
+    const filters: FindOptionsWhere<Games> = {}
 
     switch (type) {
         case "ai":
-            where.game_type = GameType.AI
+            filters.game_type = GameType.AI
             break
         case "pvp":
-            where.game_type = GameType.PVP
-            break
-    }
-
-    switch (result) {
-        case "win":
-            where.winner_id = {id}
-            break
-        case "defeat":
-            where.winner_id = {id: Not(id)} 
-            where.winner_id = IsNull() 
+            filters.game_type = GameType.PVP
             break
     }
 
     if (from && to) {
-        where.ended_at = Between(new Date(from), new Date(to));
+        filters.ended_at = Between(new Date(from), new Date(to));
     } else if (from) {
-        where.ended_at = MoreThanOrEqual(new Date(from));
+        filters.ended_at = MoreThanOrEqual(new Date(from));
     } else if (to) {
-        where.ended_at = LessThanOrEqual(new Date(to));
+        filters.ended_at = LessThanOrEqual(new Date(to));
+    }
+
+    const playerFilters: FindOptionsWhere<Games>[] = [
+        { player1_id: { id } },
+        { player2_id: { id } }
+    ]
+    const where: FindOptionsWhere<Games>[] = []
+
+    for (const playerFilter of playerFilters) {
+        const baseFilter = { ...filters, ...playerFilter }
+
+        switch (result) {
+            case "win":
+                where.push({ ...baseFilter, winner_id: { id } })
+                break
+            case "defeat":
+                where.push({ ...baseFilter, winner_id: Not(In([id, DRAW_USER_ID])) })
+                where.push({ ...baseFilter, winner_id: IsNull() })
+                break
+            case "draw":
+                where.push({ ...baseFilter, winner_id: { id: DRAW_USER_ID } })
+                break
+            default:
+                where.push(baseFilter)
+        }
     }
 
     const resp = await AppDataSource.getRepository(Games).find({
         relations: {
-            winner_id: true
+            winner_id: true,
+            player1_id: true,
+            player2_id: true
         },
         select: {
             id: true,
@@ -45,6 +66,12 @@ export async function getGamesByPlayerId(id: number, type?: string , result?: st
             winner_id: {
                 login: true,
                 id: true
+            },
+            player1_id: {
+                login: true
+            },
+            player2_id: {
+                login: true
             },
             status: true
         },

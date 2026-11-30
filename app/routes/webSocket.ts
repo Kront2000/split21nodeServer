@@ -43,22 +43,27 @@ export function startWebSocket() {
       roomId = Number.isInteger(parsedRoomId) ? parsedRoomId : null;
     }
 
-    let service: AiGameService | PVPGameService
+    let service: AiGameService | PVPGameService | undefined
 
     if (gameType === "ai") {
       service = aiGameSerice
       service.onConnect(ws, playerId)
     } else if (gameType === "pvp"){
       service = pvpGameService
-      service.onConnect(ws, playerId)
+      void service.onConnect(ws, playerId).catch((error) => {
+        console.error(error)
+        ws.close(1011, "SERVER_ERROR")
+      })
     }
 
     ws.on('message', (message) => {
-      service.onMessage(message, ws)
+      if (service) {
+        void service.onMessage(message, ws)
+      }
     });
 
     ws.on('close', () => {
-      service.onClose(ws)
+      service?.onClose(ws)
     });
   });
 

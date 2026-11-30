@@ -5,6 +5,7 @@ import getAction from "../getAction.service";
 import * as userService from '../user/user.service'
 import * as gameService from './game.service'
 import { gameRoomMap } from './ai.game.service';
+import { AI_USER_ID, DRAW_USER_ID } from "../../constants/systemUsers"
 
 
 
@@ -20,6 +21,7 @@ interface SendMessage {
     win?: "none" | "user" | "enemy",
     winMessage?: string,
     userDeck?: Card[],
+    enemyDeck?: Card[],
     takeCard?: Card,
     countOfDeckEnemy?: number,
     enemyMessage?: string,
@@ -47,7 +49,7 @@ export default class AiGameRoom {
     gameId: number = 0
 
     constructor(ws: WebSocket, playerId: number | null) {
-        this.mainDeck = deck
+        this.mainDeck = deck.slice()
         this.ws = ws
         this.playerId = playerId
         console.log("room is created")
@@ -87,7 +89,7 @@ export default class AiGameRoom {
                 const data = await userService.getRatingById(this.playerId, "ai")
                 this.raitingOfPlayerBeforeGame = data ? data : 0
                 if (this.playerId)
-                    this.gameId = await gameService.createGame(this.playerId, 0, "ai", this.raitingOfPlayerBeforeGame, 0)
+                    this.gameId = await gameService.createGame(this.playerId, AI_USER_ID, "ai", this.raitingOfPlayerBeforeGame, 0)
             }
             this.hasStart = true
             let card = this.enemyTakeCard();
@@ -110,7 +112,7 @@ export default class AiGameRoom {
         this.addCardToEnemyDeck(this.mainDeck[index]);
         this.mainDeck.splice(index, 1)
         if (this.playerId) {
-            gameService.madeStep(this.gameId, 0, "take", this.stepCount, this.valueOfEnemyDeck, card.name + " " + card.suit)
+            gameService.madeStep(this.gameId, AI_USER_ID, "take", this.stepCount, this.valueOfEnemyDeck, card.name + " " + card.suit)
         }
         this.stepCount += 1
         return card
@@ -155,20 +157,46 @@ export default class AiGameRoom {
 
     async win(who: "user" | "enemy" | "none", message: string) {
         const finalRes = await getAction(this.historyOfGame, this.valueOfEnemyDeck)
+        if (this.playerId && this.gameId !== 0) {
+            if (who === "enemy") {
+                await userService.setRatingById(
+                    this.playerId,
+                    userService.calculatePoints(this.raitingOfPlayerBeforeGame, false),
+                    "ai"
+                )
+                await gameService.finishGame(AI_USER_ID, this.gameId)
+            } else if (who === "user") {
+                await userService.setRatingById(
+                    this.playerId,
+                    userService.calculatePoints(this.raitingOfPlayerBeforeGame, true),
+                    "ai"
+                )
+                await gameService.finishGame(this.playerId, this.gameId)
+            } else {
+                await gameService.finishGame(DRAW_USER_ID, this.gameId)
+            }
+        }
         this.ws.send(JSON.stringify({
             enemyMessage: finalRes.message,
             win: who,
-            winMessage: message
+            winMessage: message,
+            enemyDeck: this.cardsOfEnemy
         }))
-        if (this.playerId && who == 'enemy') {
-            userService.setRatingById(this.playerId, userService.calculatePoints(this.raitingOfPlayerBeforeGame, false), "ai")
-            gameService.finishGame(0, this.gameId)
-        } else if (this.playerId && who == 'user') {
-            userService.setRatingById(this.playerId, userService.calculatePoints(this.raitingOfPlayerBeforeGame, true), "ai")
-            gameService.finishGame(this.playerId, this.gameId)
-        }
         console.log(this.cardsOfEnemy)
         gameRoomMap.delete(this.ws)
+    }
+
+    async finishByScore(): Promise<void> {
+        if (this.valueOfUserDeck > this.valueOfEnemyDeck) {
+            this.setHistoryOfGame("Игрок набрал больше очков чем у противника. Игрок выиграл")
+            await this.win("user", "Вы набрали больше очков чем противник. Вы выиграли :)")
+        } else if (this.valueOfUserDeck < this.valueOfEnemyDeck) {
+            this.setHistoryOfGame("Противник набрал больше очков чем игрок. Игрок проиграл")
+            await this.win("enemy", "Противник набрал больше очков чем вы. Вы проиграли :(")
+        } else {
+            this.setHistoryOfGame("Ничья")
+            await this.win("none", "Ничья!")
+        }
     }
 
     send(props: SendMessage) {
@@ -185,16 +213,15 @@ export default class AiGameRoom {
             this.setHistoryOfGame("Пользователь взял карту")
             if (this.valueOfUserDeck > 21) {
                 this.setHistoryOfGame("Игрок набрал больше 21-го очка. Игрок проиграл")
-                this.win("enemy", "Вы набрали больше 21-го очка. Вы проиграли :("); return;
+                await this.win("enemy", "Вы набрали больше 21-го очка. Вы проиграли :("); return;
 
             } else {
                 if (this.enemyIsPass) {
-                    if (!this.enemyIsPass && this.playerId) {
-                        gameService.madeStep(this.gameId, 0, "pass", this.stepCount, this.valueOfEnemyDeck)
-                        this.stepCount++
-                    }
-                    this.enemyIsPass = true
-                    this.send({ takeCard: card, userDeck: this.cardsOfUser, countOfDeckEnemy: this.cardsOfEnemy.length })
+                    this.setWhoseTurn("user")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfEnemy.length,
+                        whoseTurn: "user"
+                    })
                 } else {
                     const res = await getAction(this.historyOfGame, this.valueOfEnemyDeck)
                     if (res.event == "take" && !this.enemyIsPass) {
@@ -224,13 +251,7 @@ export default class AiGameRoom {
             this.userIsPass = true
             this.setHistoryOfGame("Игрок пасс")
             if (this.enemyIsPass) {
-                if (this.valueOfUserDeck > this.cardsOfEnemy.reduce((prev, curr) => { return prev += curr.value }, 0)) {
-                    this.setHistoryOfGame("Игрок набрал больше очков чем у противника. Игрок выйграл")
-                    this.win("user", "Вы набрали больше очков чем противник. Вы выйграли :)")
-                } else {
-                    this.setHistoryOfGame("Противник набрал больше очков чем игрок. Игрок проиграл")
-                    this.win("enemy", "Противник набрал больше очко чем вы. Вы проиграли :(")
-                }
+                await this.finishByScore()
             } else {
                 const res = await getAction(this.historyOfGame, this.valueOfEnemyDeck)
                 if (res.event == "take") {
@@ -238,24 +259,18 @@ export default class AiGameRoom {
                     this.send({ enemyMessage: res.message })
                     if (this.valueOfEnemyDeck > 21) {
                         this.setHistoryOfGame("Противник набрал больше 21-го очка. Игрок выйграл")
-                        this.win("user", "Противник набрал больше 21-го очка. Вы выйграли!! :)")
+                        await this.win("user", "Противник набрал больше 21-го очка. Вы выйграли!! :)")
                     } else {
                         this.send({ enemyEvent: "take", countOfDeckEnemy: this.cardsOfEnemy.length })
                         setTimeout(() => { this.madeStep("pass") }, 3000)
                     }
                 } else if (res.event == "pass") {
                     if (!this.enemyIsPass && this.playerId) {
-                        gameService.madeStep(this.gameId, 0, "pass", this.stepCount, this.valueOfEnemyDeck)
+                        gameService.madeStep(this.gameId, AI_USER_ID, "pass", this.stepCount, this.valueOfEnemyDeck)
                         this.stepCount++
                     }
                     this.enemyIsPass = true
-                    if (this.valueOfUserDeck > this.valueOfEnemyDeck) {
-                        this.setHistoryOfGame("Игрок набрал больше очков чем у противника. Игрок выйграл")
-                        this.win("user", "Вы набрали больше очко чем противник. Вы выйграли :)")
-                    } else {
-                        this.setHistoryOfGame("Противник набрал больше очков чем игрок. Игрок проиграл")
-                        this.win("enemy", "Противник набрал больше очко чем вы. Вы проиграли :(")
-                    }
+                    await this.finishByScore()
                 }
             }
         }

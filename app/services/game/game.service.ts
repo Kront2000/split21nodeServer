@@ -27,7 +27,7 @@ export async function finishGame(whoWin_id: number, game_id: number) {
             game.winner_id = { id: whoWin_id } as Users
         }
         game.ended_at = new Date()
-        repository.save(game)
+        await repository.save(game)
     }
 }
 

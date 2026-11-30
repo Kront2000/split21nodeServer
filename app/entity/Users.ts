@@ -2,6 +2,12 @@ import { Entity, Column, PrimaryGeneratedColumn, OneToOne, JoinColumn, OneToMany
 import { UserStats} from './UserStats'
 import {Games} from "./Games"
 import { GameMoves } from "./GameMoves"
+
+export enum UserRole {
+    PLAYER = "player",
+    ADMIN = "admin",
+}
+
 @Entity()
 export class Users {
     @PrimaryGeneratedColumn()
@@ -12,6 +18,15 @@ export class Users {
 
     @Column({type: "varchar", length: "44"})
     password!: string
+
+    @Column({type: "varchar", length: 16, default: UserRole.PLAYER})
+    role!: UserRole
+
+    @Column({type: "boolean", default: false})
+    is_banned!: boolean
+
+    @Column({type: "timestamptz", nullable: true, default: null})
+    banned_until!: Date | null
 
     @Column({type: "timestamptz", default: () => "CURRENT_TIMESTAMP"})
     created_at!: Date

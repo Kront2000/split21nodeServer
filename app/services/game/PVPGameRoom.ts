@@ -1,10 +1,10 @@
 import WebSocket from "ws";
 import { randomaizer } from '../../utils/randomaizer'
 import { deck } from './gameConsts'
-import getAction from "../getAction.service";
 import * as userService from '../user/user.service'
 import * as gameService from './game.service'
 import { PVPGameService, pvpGameService } from "./pvp.game.service";
+import { DRAW_USER_ID, GUEST_LOGIN, GUEST_USER_ID } from "../../constants/systemUsers"
 
 
 
@@ -20,13 +20,16 @@ interface SendMessage {
     win?: "none" | "user" | "enemy",
     winMessage?: string,
     userDeck?: Card[],
+    enemyDeck?: Card[],
     takeCard?: Card,
     countOfDeckEnemy?: number,
     enemyMessage?: string,
     whoseTurn?: string,
     info?: string,
     enemyName?: string,
-    enemyRating?: string
+    enemyRating?: string,
+    enemyId?: number,
+    gameId?: number
 }
 
 type WhoseTurnEnum = 'player1' | 'player2'
@@ -47,8 +50,6 @@ export default class PVPGameRoom {
     player1IsPass = false
     player2IsPass = false
     mainDeck: Card[] = []
-    raitingOfPlayer1BeforeGame: number = 0
-    raitingOfPlayer2BeforeGame: number = 0
     gameId: number = 0
     ratingPlayer1BeforeGame: number = 0
     ratingPlayer2BeforeGame: number = 0
@@ -57,7 +58,7 @@ export default class PVPGameRoom {
     hasEnded = false
 
     constructor(ws1: WebSocket, player1_Id: number | null = null, ws2: WebSocket, player2_Id: number | null) {
-        this.mainDeck = deck
+        this.mainDeck = deck.slice()
         this.ws1 = ws1
         this.ws2 = ws2
         this.player1_Id = player1_Id ? player1_Id : 0
@@ -122,7 +123,13 @@ export default class PVPGameRoom {
                 if (this.player2_Id) {
                     this.ratingPlayer2BeforeGame = await userService.getRatingById(this.player2_Id, "pvp") ?? 0
                 }
-                this.gameId = await gameService.createGame(this.player1_Id ? this.player1_Id : 0, this.player2_Id ? this.player2_Id : 0, "pvp", this.ratingPlayer1BeforeGame, this.ratingPlayer2BeforeGame)
+                this.gameId = await gameService.createGame(
+                    this.player1_Id || GUEST_USER_ID,
+                    this.player2_Id || GUEST_USER_ID,
+                    "pvp",
+                    this.ratingPlayer1BeforeGame,
+                    this.ratingPlayer2BeforeGame
+                )
 
             }
 
@@ -130,12 +137,14 @@ export default class PVPGameRoom {
                 userService.getUserData(this.player1_Id).then((data) => {
                     this.send({
                         enemyName: data?.login,
-                        enemyRating: (this.ratingPlayer1BeforeGame).toString()
+                        enemyRating: (this.ratingPlayer1BeforeGame).toString(),
+                        enemyId: this.player1_Id || undefined,
+                        gameId: this.gameId || undefined
                     }, "player2")
                 })
             } else {
                 this.send({
-                    enemyName: "Guest",
+                    enemyName: GUEST_LOGIN,
                 }, "player2")
             }
 
@@ -143,12 +152,14 @@ export default class PVPGameRoom {
                 userService.getUserData(this.player2_Id).then((data) => {
                     this.send({
                         enemyName: data?.login,
-                        enemyRating: (this.ratingPlayer2BeforeGame).toString()
+                        enemyRating: (this.ratingPlayer2BeforeGame).toString(),
+                        enemyId: this.player2_Id || undefined,
+                        gameId: this.gameId || undefined
                     }, "player1")
                 })
             } else {
                 this.send({
-                    enemyName: "Guest",
+                    enemyName: GUEST_LOGIN,
                 }, "player1")
             }
 
@@ -167,7 +178,6 @@ export default class PVPGameRoom {
             }, "player1")
 
             this.send({
-                takeCard: card,
                 whoseTurn: "enemy",
                 userDeck: this.cardsOfPlayer2,
                 countOfDeckEnemy: this.cardsOfPlayer1.length
@@ -182,7 +192,7 @@ export default class PVPGameRoom {
         this.addCardToPlayer1Deck(this.mainDeck[index]);
         this.mainDeck.splice(index, 1)
         if (this.player1_Id || this.player2_Id) {
-            gameService.madeStep(this.gameId, 0, "take", this.stepCount, this.valueOfPlayer1Deck, card.name + " " + card.suit)
+            gameService.madeStep(this.gameId, this.player1_Id || GUEST_USER_ID, "take", this.stepCount, this.valueOfPlayer1Deck, card.name + " " + card.suit)
         }
         this.stepCount += 1
         return card
@@ -194,7 +204,7 @@ export default class PVPGameRoom {
         this.addCardToPlayer2Deck(this.mainDeck[index]);
         this.mainDeck.splice(index, 1)
         if (this.player1_Id || this.player2_Id) {
-            gameService.madeStep(this.gameId, 0, "take", this.stepCount, this.valueOfPlayer2Deck, card.name + " " + card.suit)
+            gameService.madeStep(this.gameId, this.player2_Id || GUEST_USER_ID, "take", this.stepCount, this.valueOfPlayer2Deck, card.name + " " + card.suit)
         }
         this.stepCount += 1
         return card
@@ -227,20 +237,74 @@ export default class PVPGameRoom {
 
     async win(who: "player1" | "player2" | "none") {
         this.hasEnded = true
-        if (this.player1_Id !== 0 && who == 'player2') {
-            userService.setRatingById(this.player1_Id,  userService.calculatePoints(this.raitingOfPlayer1BeforeGame, false), "pvp")
-            gameService.finishGame(this.player2_Id, this.gameId)
-        } else if (this.player1_Id !== 0 && who == 'player1') {
-            userService.setRatingById(this.player1_Id,  userService.calculatePoints(this.raitingOfPlayer1BeforeGame, true), "pvp")
-            gameService.finishGame(this.player1_Id, this.gameId)
+        if (who !== "none") {
+            if (this.player1_Id !== 0) {
+                await userService.setRatingById(
+                    this.player1_Id,
+                    userService.calculatePoints(this.ratingPlayer1BeforeGame, who === "player1"),
+                    "pvp"
+                )
+            }
+            if (this.player2_Id !== 0) {
+                await userService.setRatingById(
+                    this.player2_Id,
+                    userService.calculatePoints(this.ratingPlayer2BeforeGame, who === "player2"),
+                    "pvp"
+                )
+            }
         }
-        if (this.player2_Id !== 0 && who == 'player2') {
-            userService.setRatingById(this.player2_Id, userService.calculatePoints(this.raitingOfPlayer2BeforeGame, false), "pvp")
-            gameService.finishGame(this.player2_Id, this.gameId)
-        } else if (this.player1_Id !== 0 && who == 'player1') {
-            userService.setRatingById(this.player1_Id, userService.calculatePoints(this.raitingOfPlayer2BeforeGame, true), "pvp")
-            gameService.finishGame(this.player1_Id, this.gameId)
+        if (this.gameId !== 0) {
+            const winnerId = who === "none"
+                ? DRAW_USER_ID
+                : who === "player1"
+                    ? this.player1_Id || GUEST_USER_ID
+                    : this.player2_Id || GUEST_USER_ID
+            await gameService.finishGame(winnerId, this.gameId)
         }
+    }
+
+    async finishByScore() {
+        let winner: "player1" | "player2" | "none"
+
+        if (this.valueOfPlayer1Deck === this.valueOfPlayer2Deck) {
+            winner = "none"
+            this.setHistoryOfGame("Ничья")
+        } else {
+            winner = this.valueOfPlayer1Deck > this.valueOfPlayer2Deck ? "player1" : "player2"
+            this.setHistoryOfGame(`Игрок ${winner === "player1" ? "1" : "2"} набрал больше очков и выиграл`)
+        }
+
+        await this.win(winner)
+
+        if (winner === "none") {
+            this.send({
+                win: "none",
+                winMessage: "Ничья!",
+                enemyDeck: this.cardsOfPlayer2
+            }, "player1")
+            this.send({
+                win: "none",
+                winMessage: "Ничья!",
+                enemyDeck: this.cardsOfPlayer1
+            }, "player2")
+            return
+        }
+
+        const player1Wins = winner === "player1"
+        this.send({
+            win: player1Wins ? "user" : "enemy",
+            winMessage: player1Wins
+                ? "Вы набрали больше очков чем противник. Вы выиграли :)"
+                : "Противник набрал больше очков чем вы. Вы проиграли :(",
+            enemyDeck: this.cardsOfPlayer2
+        }, "player1")
+        this.send({
+            win: player1Wins ? "enemy" : "user",
+            winMessage: player1Wins
+                ? "Противник набрал больше очков чем вы. Вы проиграли :("
+                : "Вы набрали больше очков чем противник. Вы выиграли :)",
+            enemyDeck: this.cardsOfPlayer1
+        }, "player2")
     }
 
     send(props: SendMessage, to: "player1" | "player2") {
@@ -265,44 +329,56 @@ export default class PVPGameRoom {
         this.ws1.send(JSON.stringify({ whoseTurn: "player2" }))
         if (event == "take") {
             const card = this.player1TakeCard()
-            this.send({ takeCard: card, userDeck: this.cardsOfPlayer1, }, "player1")
+            this.send({
+                takeCard: card,
+                userDeck: this.cardsOfPlayer1,
+                countOfDeckEnemy: this.cardsOfPlayer2.length
+            }, "player1")
             this.setHistoryOfGame("Игрок 1 взял карту")
             if (this.valueOfPlayer1Deck > 21) {
                 this.setHistoryOfGame("Игрок 1 набрал больше 21-го очка. Игрок проиграл")
-                this.win("player2");
-                this.send({ win: "enemy", winMessage: "Вы набрали больше 21-го очка. Вы проиграли :(" }, "player1")
-                this.send({ win: "user", winMessage: "Противник набрал больше 21-го очка. Вы выйграли!! :)" }, "player2")
+                await this.win("player2");
+                this.send({
+                    win: "enemy",
+                    winMessage: "Вы набрали больше 21-го очка. Вы проиграли :(",
+                    enemyDeck: this.cardsOfPlayer2
+                }, "player1")
+                this.send({
+                    win: "user",
+                    winMessage: "Противник набрал больше 21-го очка. Вы выйграли!! :)",
+                    enemyDeck: this.cardsOfPlayer1
+                }, "player2")
                 return;
             } else {
                 if (this.player2IsPass) {
-                    this.send({ takeCard: card, userDeck: this.cardsOfPlayer1, countOfDeckEnemy: this.cardsOfPlayer2.length }, "player1")
+                    this.setWhoseTurn("player1")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfPlayer2.length,
+                        whoseTurn: "user"
+                    }, "player1")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfPlayer1.length,
+                        whoseTurn: "enemy"
+                    }, "player2")
                 } else {
                     this.setWhoseTurn("player2")
                     this.send({ whoseTurn: "enemy" }, "player1")
-                    this.send({ whoseTurn: "user" }, "player2")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfPlayer1.length,
+                        whoseTurn: "user"
+                    }, "player2")
                 }
             }
 
         } else if (event == "pass") {
             if (!this.player1IsPass && (this.player1_Id || this.player2_Id)) {
-                gameService.madeStep(this.gameId, this.player1_Id, "pass", this.stepCount, this.valueOfPlayer1Deck)
+                gameService.madeStep(this.gameId, this.player1_Id || GUEST_USER_ID, "pass", this.stepCount, this.valueOfPlayer1Deck)
                 this.stepCount++
             }
             this.player1IsPass = true
             this.setHistoryOfGame("Игрок 1 пасс")
             if (this.player2IsPass) {
-                if (this.valueOfPlayer1Deck > this.valueOfPlayer2Deck) {
-                    this.setHistoryOfGame("Игрок 1 набрал больше очков чем игрок 2. Игрок 1 выйграл")
-                    this.win("player1")
-                    this.send({ win: "user", winMessage: "Вы набрали больше очков чем противник. Вы выйграли :)" }, "player1")
-                    this.send({ win: "enemy", winMessage: "Противник набрал больше очко чем вы. Вы проиграли :(" }, "player2")
-                } else {
-                    this.setHistoryOfGame("Игрок 2 набрал больше очков чем игрок 1. Игрок 1 проиграл")
-                    this.win("player2")
-                    this.send({ win: "user", winMessage: "Вы набрали больше очков чем противник. Вы выйграли :)" }, "player2")
-                    this.send({ win: "enemy", winMessage: "Противник набрал больше очко чем вы. Вы проиграли :(" }, "player1")
-
-                }
+                await this.finishByScore()
             } else {
                 this.setWhoseTurn("player2")
                 this.send({ whoseTurn: "enemy" }, "player1")
@@ -316,44 +392,56 @@ export default class PVPGameRoom {
         this.ws2.send(JSON.stringify({ whoseTurn: "player1" }))
         if (event == "take") {
             const card = this.player2TakeCard()
-            this.send({ takeCard: card, userDeck: this.cardsOfPlayer2, }, "player2")
+            this.send({
+                takeCard: card,
+                userDeck: this.cardsOfPlayer2,
+                countOfDeckEnemy: this.cardsOfPlayer1.length
+            }, "player2")
             this.setHistoryOfGame("Игрок 2 взял карту")
             if (this.valueOfPlayer2Deck > 21) {
                 this.setHistoryOfGame("Игрок 2 набрал больше 21-го очка. Игрок 2 проиграл")
-                this.win("player1");
-                this.send({ win: "enemy", winMessage: "Вы набрали больше 21-го очка. Вы проиграли :(" }, "player2")
-                this.send({ win: "user", winMessage: "Противник набрал больше 21-го очка. Вы выйграли!! :)" }, "player1")
+                await this.win("player1");
+                this.send({
+                    win: "enemy",
+                    winMessage: "Вы набрали больше 21-го очка. Вы проиграли :(",
+                    enemyDeck: this.cardsOfPlayer1
+                }, "player2")
+                this.send({
+                    win: "user",
+                    winMessage: "Противник набрал больше 21-го очка. Вы выйграли!! :)",
+                    enemyDeck: this.cardsOfPlayer2
+                }, "player1")
                 return;
             } else {
                 if (this.player1IsPass) {
-                    this.send({ takeCard: card, userDeck: this.cardsOfPlayer2, countOfDeckEnemy: this.cardsOfPlayer1.length }, "player2")
+                    this.setWhoseTurn("player2")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfPlayer1.length,
+                        whoseTurn: "user"
+                    }, "player2")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfPlayer2.length,
+                        whoseTurn: "enemy"
+                    }, "player1")
                 } else {
                     this.setWhoseTurn("player1")
                     this.send({ whoseTurn: "enemy" }, "player2")
-                    this.send({ whoseTurn: "user" }, "player1")
+                    this.send({
+                        countOfDeckEnemy: this.cardsOfPlayer2.length,
+                        whoseTurn: "user"
+                    }, "player1")
                 }
             }
 
         } else if (event == "pass") {
             if (!this.player2IsPass && (this.player2_Id || this.player1_Id)) {
-                gameService.madeStep(this.gameId, this.player2_Id, "pass", this.stepCount, this.valueOfPlayer2Deck)
+                gameService.madeStep(this.gameId, this.player2_Id || GUEST_USER_ID, "pass", this.stepCount, this.valueOfPlayer2Deck)
                 this.stepCount++
             }
             this.player2IsPass = true
             this.setHistoryOfGame("Игрок 2 пасс")
             if (this.player1IsPass) {
-                if (this.valueOfPlayer2Deck > this.valueOfPlayer1Deck) {
-                    this.setHistoryOfGame("Игрок 2 набрал больше очков чем игрок 1. Игрок 2 выйграл")
-                    this.win("player2")
-                    this.send({ win: "user", winMessage: "Вы набрали больше очков чем противник. Вы выйграли :)" }, "player2")
-                    this.send({ win: "enemy", winMessage: "Противник набрал больше очко чем вы. Вы проиграли :(" }, "player1")
-                } else {
-                    this.setHistoryOfGame("Игрок 1 набрал больше очков чем игрок 2. Игрок 2 проиграл")
-                    this.win("player1")
-                    this.send({ win: "user", winMessage: "Вы набрали больше очков чем противник. Вы выйграли :)" }, "player1")
-                    this.send({ win: "enemy", winMessage: "Противник набрал больше очко чем вы. Вы проиграли :(" }, "player2")
-
-                }
+                await this.finishByScore()
             } else {
                 this.setWhoseTurn("player1")
                 this.send({ whoseTurn: "enemy" }, "player2")
