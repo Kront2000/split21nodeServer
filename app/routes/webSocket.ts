@@ -8,6 +8,15 @@ function onSocketError(err: any) {
   console.error(err);
 }
 
+function getCookieValue(cookieHeader: string | undefined, name: string) {
+  const cookie = cookieHeader
+    ?.split(";")
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(`${name}=`));
+
+  return cookie?.slice(name.length + 1);
+}
+
 interface WebSocketData {
   playerId: number | undefined
   ws: WebSocket
@@ -25,7 +34,7 @@ export function startWebSocket() {
 
     const params = new URL(req.url ?? "", `http://${req.headers.host}`).searchParams;
 
-    const token = params.get("token");
+    const token = getCookieValue(req.headers.cookie, "accessToken") ?? params.get("token");
 
     if (token) {
       const payload = jwt.verifyToken(token);
