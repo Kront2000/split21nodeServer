@@ -91,11 +91,13 @@ export default class PVPGameRoom {
         }
     }
 
-    playerDicsonected(){
-        if (!this.hasEnded) {
-            gameService.abandonedGame(this.gameId)
-            this.send({ info: "enemy dicsonected" }, 'player1')
-            this.send({ info: "enemy dicsonected" }, 'player2')
+    playerDisconnected(disconnectedPlayer: WebSocket) {
+        if (this.hasEnded) return
+
+        gameService.abandonedGame(this.gameId)
+        const opponent = disconnectedPlayer === this.ws1 ? this.ws2 : this.ws1
+        if (opponent.readyState === WebSocket.OPEN) {
+            opponent.send(JSON.stringify({ info: "enemy dicsonected" }))
         }
     }
 

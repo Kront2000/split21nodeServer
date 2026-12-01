@@ -111,7 +111,7 @@ export class PVPGameService {
             gameRoom?.closeGame()
             this.gameRoomMap.delete(key)
         } else{
-            gameRoom?.playerDicsonected()
+            gameRoom?.playerDisconnected(ws)
             this.gameRoomMap.delete(key)
         }
         
