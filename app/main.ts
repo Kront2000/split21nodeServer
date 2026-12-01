@@ -23,7 +23,7 @@ try {
 }
 
 const app = express()
-const PORT = 8080
+const PORT = Number(process.env.PORT) || 8080
 
 app.use((req, res, next) => {
     const origin = req.headers.origin;

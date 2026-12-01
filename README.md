@@ -108,6 +108,7 @@ npm start
 ```
 
 The build output is written to `dist/`. Starting the built server still requires a configured `.env` file and a reachable PostgreSQL database.
+Set `NODE_ENV=production` in Render so authentication cookies use `SameSite=None; Secure` across the Vercel and Render domains.
 
 ### Reset database
 

@@ -4,6 +4,17 @@ import * as userService from '../services/user/user.service'
 
 
 export const authRoute = express.Router()
+const isProduction = process.env.NODE_ENV === 'production'
+const accessTokenCookieOptions = {
+    secure: isProduction,
+    sameSite: isProduction ? 'none' as const : 'lax' as const,
+    path: '/',
+}
+
+authRoute.post("/logout", (_req, res) => {
+    res.clearCookie('accessToken', accessTokenCookieOptions)
+    return res.send("Logout successful.")
+})
 
 authRoute.post("/register", async (req, res) => {
     try {
@@ -24,11 +35,7 @@ authRoute.post("/register", async (req, res) => {
             return res.end("user already exist")
         }
         const token = jwt.getToken({ id: user.id, login: user.login })
-        res.cookie('accessToken', token, {
-            secure: false, 
-            sameSite: 'lax',
-            path: "/"
-        });
+        res.cookie('accessToken', token, accessTokenCookieOptions);
         return res.send("Registration was successful.");
     } catch (err) {
         console.log(err)
@@ -50,9 +57,7 @@ authRoute.post("/login", async (req, res) => {
             return res.send("Invalid username or password")
         }
         const token = jwt.getToken({ id: user.id, login: user.login })
-        res.cookie('accessToken', token, {
-            secure: true
-        });
+        res.cookie('accessToken', token, accessTokenCookieOptions);
         return res.send("Login was successful.");
     } catch (err) {
         console.log(err)
