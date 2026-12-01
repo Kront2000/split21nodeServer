@@ -146,27 +146,13 @@ export async function setRatingById(id: number, value: number, typeOfRating: "ai
         return null
     }
 
-    if (typeOfRating == "ai") {
-        try {
-            const resp = await AppDataSource.manager.update(UserStats, { id: id }, { rating_ai: value })
-            console.log("yes")
-            console.log(resp)
-            return resp
-        } catch (err) {
-            return null
-        }
-    } else {
-        console.log("try")
-        try {
-            const resp = await AppDataSource.manager.update(UserStats, { id: id }, { rating_pvp: value })
-            console.log(id)
-            console.log(value)
-            console.log(resp)
-            return resp
-        } catch (err) {
-            return null
-        }
-    }
+    const rating = typeOfRating === "ai"
+        ? { rating_ai: value }
+        : { rating_pvp: value }
+    return await AppDataSource.getRepository(UserStats).upsert(
+        { id, ...rating },
+        ["id"]
+    )
 
 }
 

@@ -58,7 +58,9 @@ export function startWebSocket() {
 
     ws.on('message', (message) => {
       if (service) {
-        void service.onMessage(message, ws)
+        void service.onMessage(message, ws).catch((error) => {
+          console.error(error)
+        })
       }
     });
 

@@ -78,7 +78,7 @@ export class PVPGameService {
                 }
                 gameRoom?.playerIsReady(ws)
             } else {
-                this.madeStep(ws, parsedMessage.event)
+                await this.madeStep(ws, parsedMessage.event)
                 console.log("Сделан ход")
             }
 
@@ -166,7 +166,7 @@ export class PVPGameService {
         return undefined
     }
 
-    madeStep(ws: WebSocket, event: Event) {
+    async madeStep(ws: WebSocket, event: Event) {
         let gameRoom: PVPGameRoom | null = null
         for (let arr of this.gameRoomMap) {
             if (arr[0].includes(ws)) {
@@ -176,7 +176,7 @@ export class PVPGameService {
         if (!gameRoom) {
             new Error("Game room not found")
         }
-        gameRoom?.madeStep(event, ws)
+        await gameRoom?.madeStep(event, ws)
     }
 }
 

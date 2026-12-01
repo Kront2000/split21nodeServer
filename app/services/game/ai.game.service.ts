@@ -25,7 +25,7 @@ export class AiGameService {
 
     }
 
-    onMessage(message: WebSocket.RawData, ws: WebSocket) {
+    async onMessage(message: WebSocket.RawData, ws: WebSocket) {
         try {
             const parsedMessage = JSON.parse(String(message))
             if (!parsedMessage.event) {
@@ -41,7 +41,7 @@ export class AiGameService {
                     console.log(this.gameRoomMap)
                 }
             } else {
-                this.madeStep(ws, parsedMessage.event)
+                await this.madeStep(ws, parsedMessage.event)
                 console.log("Сделан ход")
             }
         } catch (err) {
@@ -81,12 +81,12 @@ export class AiGameService {
         return room
     }
 
-    madeStep(ws: WebSocket, event: Event) {
+    async madeStep(ws: WebSocket, event: Event) {
         const gameRoom = this.gameRoomMap.get(ws)
         if (!gameRoom) {
             new Error("Game room not found")
         }
-        gameRoom?.madeStep(event)
+        await gameRoom?.madeStep(event)
     }
 
     deleteRoom(ws: WebSocket) {

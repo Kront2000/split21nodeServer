@@ -320,9 +320,9 @@ export default class PVPGameRoom {
 
     async madeStep(event: Event, ws: WebSocket) {
         if (ws == this.ws1 && this.whoseTurn === "player1") {
-            this.madeStepPlayer1(event)
+            await this.madeStepPlayer1(event)
         } else if (ws == this.ws2 && this.whoseTurn === "player2") {
-            this.madeStepPlayer2(event)
+            await this.madeStepPlayer2(event)
         }
     }
 
