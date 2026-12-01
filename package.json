@@ -9,6 +9,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "nodemon",
+    "build": "tsc",
+    "start": "tsx dist/app/main.js",
     "db:reset": "tsx app/utils/resetDatabase.ts"
   },
   "dependencies": {
@@ -18,6 +20,7 @@
     "groq-sdk": "^1.3.0",
     "pg": "^8.23.0",
     "reflect-metadata": "^0.2.2",
+    "tsx": "^4.23.0",
     "typeorm": "^1.1.1",
     "ws": "^8.21.0"
   },
@@ -29,7 +32,6 @@
     "@types/ws": "^8.18.1",
     "nodemon": "^3.1.14",
     "ts-node": "^10.9.2",
-    "tsx": "^4.23.0",
     "typescript": "^5.5.4"
   },
   "allowScripts": {

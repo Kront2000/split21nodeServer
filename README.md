@@ -100,6 +100,15 @@ Server will start on `http://localhost:8080`
 
 Set `ADMIN_LOGIN` and `ADMIN_PASSWORD` in the server `.env` to provision an administrator at startup. The login must contain at least 4 characters and the password at least 8. If the login already belongs to a player, that account is promoted to admin and keeps its existing password. New accounts are created with the admin role automatically.
 
+### Build and start
+
+```bash
+npm run build
+npm start
+```
+
+The build output is written to `dist/`. Starting the built server still requires a configured `.env` file and a reachable PostgreSQL database.
+
 ### Reset database
 
 ```bash
