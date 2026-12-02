@@ -75,7 +75,11 @@ export async function getGamesByPlayerId(id: number, type?: string, result?: str
             },
             status: true
         },
-        where: where
+        where: where,
+        order: {
+            ended_at: "DESC",
+            id: "DESC"
+        }
     })
     return resp
 }

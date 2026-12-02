@@ -88,6 +88,9 @@ npm install
 
 # Run database migrations
 npx prisma migrate dev
+
+# Optionally add demo players and game history
+npm run db:seed
 ```
 
 ### Development

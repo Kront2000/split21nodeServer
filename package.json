@@ -11,6 +11,7 @@
     "dev": "nodemon",
     "build": "tsc",
     "start": "tsx dist/app/main.js",
+    "db:seed": "tsx app/utils/seedDemoData.ts",
     "db:reset": "tsx app/utils/resetDatabase.ts"
   },
   "dependencies": {
